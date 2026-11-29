@@ -1,4 +1,6 @@
+
 import { useEffect, useState } from "react";
+import { apiRequest } from "./services/api";
 import "./css/Trash.css";
 
 const Trash = () => {
@@ -8,62 +10,48 @@ const Trash = () => {
   const [success, setSuccess] = useState("");
   const [restoringFileId, setRestoringFileId] = useState(null);
 
-  const fetchTrash = async () => {
+  async function fetchTrash() {
     try {
       setLoading(true);
       setError("");
 
-      const response = await fetch("/api/v1/files/trash", {
+      const data = await apiRequest("/api/v1/files/trash", {
         method: "GET",
-        credentials: "include"
       });
 
-      if (!response.ok) {
-        throw new Error("Failed to fetch Trash");
-      }
-
-      const data = await response.json();
-      setDeletedFiles(data);
+      setDeletedFiles(Array.isArray(data) ? data : []);
     } catch (err) {
-      setError(err.message || "Something went wrong");
+      setError(err.message || "Failed to fetch Trash.");
     } finally {
       setLoading(false);
     }
-  };
+  }
 
   useEffect(() => {
     fetchTrash();
   }, []);
 
-  const restoreFile = async (fileId) => {
+  async function restoreFile(fileId) {
     try {
       setRestoringFileId(fileId);
       setError("");
       setSuccess("");
 
-      const response = await fetch(
-          `/api/v1/files/${fileId}/restore`,
-          {
-            method: "PUT",
-            credentials: "include"
-          }
+      await apiRequest(`/api/v1/files/${fileId}/restore`, {
+        method: "PUT",
+      });
+
+      setDeletedFiles((previousFiles) =>
+          previousFiles.filter((file) => file.fileId !== fileId)
       );
 
-      if (!response.ok) {
-        throw new Error("Failed to restore file");
-      }
-
-      setDeletedFiles((prevFiles) =>
-          prevFiles.filter((file) => file.fileId !== fileId)
-      );
-
-      setSuccess("File restored successfully");
+      setSuccess("File restored successfully.");
     } catch (err) {
-      setError(err.message || "Unable to restore file");
+      setError(err.message || "Unable to restore file.");
     } finally {
       setRestoringFileId(null);
     }
-  };
+  }
 
   if (loading) {
     return <div className="trash-message">Loading Trash...</div>;
@@ -71,11 +59,12 @@ const Trash = () => {
 
   return (
       <div className="trash-container">
-
         <div className="trash-header">
           <div>
             <h2>Trash</h2>
-            <p>Manage your deleted files. Restore files whenever you need them.</p>
+            <p>
+              Manage your deleted files. Restore files whenever you need them.
+            </p>
           </div>
 
           <span className="trash-count">
@@ -97,7 +86,7 @@ const Trash = () => {
 
         {deletedFiles.length === 0 ? (
             <div className="trash-empty">
-              <span style={{ fontSize: "40px" }}>🗑️</span>
+              <span className="trash-empty-icon">🗑️</span>
               <h3>Trash is empty</h3>
               <p>Files you delete will appear here.</p>
             </div>
@@ -105,13 +94,10 @@ const Trash = () => {
             <div className="trash-grid">
               {deletedFiles.map((file) => (
                   <div className="trash-card" key={file.fileId}>
-
                     <div className="trash-file-icon">📄</div>
 
                     <div className="trash-file-details">
-                      <h4 title={file.fileName}>
-                        {file.fileName}
-                      </h4>
+                      <h4 title={file.fileName}>{file.fileName}</h4>
 
                       <p>
                         Deleted on:{" "}
@@ -122,6 +108,7 @@ const Trash = () => {
                     </div>
 
                     <button
+                        type="button"
                         className="restore-button"
                         disabled={restoringFileId === file.fileId}
                         onClick={() => restoreFile(file.fileId)}
@@ -130,12 +117,10 @@ const Trash = () => {
                           ? "Restoring..."
                           : "↩ Restore"}
                     </button>
-
                   </div>
               ))}
             </div>
         )}
-
       </div>
   );
 };

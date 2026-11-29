@@ -1,18 +1,26 @@
+
 import { useEffect, useState } from "react";
+import { apiRequest } from "./services/api";
 
-const CloudFileList = ({ files = [], onFileDeleted }) => {
-
+const CloudFileList = ({
+  files = [],
+  onFileDeleted,
+  onToggleStar,
+  onFileOpen,
+}) => {
   const [contextMenu, setContextMenu] = useState(null);
   const [deletingFileId, setDeletingFileId] = useState(null);
   const [error, setError] = useState("");
 
+  // Open context menu on right-click
   const handleContextMenu = (event, file) => {
     event.preventDefault();
+    event.stopPropagation();
 
     setContextMenu({
       file,
       x: Math.min(event.clientX, window.innerWidth - 220),
-      y: Math.min(event.clientY, window.innerHeight - 100)
+      y: Math.min(event.clientY, window.innerHeight - 150),
     });
   };
 
@@ -35,6 +43,7 @@ const CloudFileList = ({ files = [], onFileDeleted }) => {
     };
   }, []);
 
+  // Move file to Trash
   const handleDeleteFile = async () => {
     const file = contextMenu?.file;
 
@@ -45,28 +54,40 @@ const CloudFileList = ({ files = [], onFileDeleted }) => {
       setError("");
       setContextMenu(null);
 
-      const response = await fetch(
-          `/api/v1/files/${file.fileId}`,
-          {
-            method: "DELETE",
-            credentials: "include"
-          }
-      );
+      await apiRequest(`/api/v1/files/${file.fileId}`, {
+        method: "DELETE",
+      });
 
-      if (!response.ok) {
-        throw new Error("Failed to move file to Trash");
+      if (onFileDeleted) {
+        onFileDeleted(file.fileId);
       }
-
-      onFileDeleted(file.fileId);
-
     } catch (err) {
-      setError(err.message || "Unable to delete file");
+      setError(err.message || "Unable to move file to Trash.");
     } finally {
       setDeletingFileId(null);
     }
   };
 
-  const getFileIcon = (fileName) => {
+  // Star or unstar file
+  const handleToggleStar = async () => {
+    const file = contextMenu?.file;
+
+    if (!file) return;
+
+    setContextMenu(null);
+    setError("");
+
+    try {
+      if (onToggleStar) {
+        await onToggleStar(file);
+      }
+    } catch (err) {
+      setError(err.message || "Unable to update Starred status.");
+    }
+  };
+
+  // File icons based on extension
+  const getFileIcon = (fileName = "") => {
     const extension = fileName.split(".").pop().toLowerCase();
 
     const icons = {
@@ -80,14 +101,27 @@ const CloudFileList = ({ files = [], onFileDeleted }) => {
       jpg: "🖼️",
       jpeg: "🖼️",
       png: "🖼️",
+      gif: "🖼️",
       zip: "📦",
       rar: "📦",
       mp4: "🎬",
-      mp3: "🎵"
+      mp3: "🎵",
+      txt: "📄",
     };
 
     return icons[extension] || "📄";
   };
+
+  // Open or preview file
+  const handleFileOpen = (file) => {
+    if (onFileOpen) {
+      onFileOpen(file);
+    }
+  };
+
+  if (files.length === 0) {
+    return null;
+  }
 
   return (
       <>
@@ -101,12 +135,22 @@ const CloudFileList = ({ files = [], onFileDeleted }) => {
             <div
                 className="file-card"
                 key={file.fileId}
-                onContextMenu={(event) =>
-                    handleContextMenu(event, file)
-                }
+                role="button"
+                tabIndex={0}
+                onClick={() => handleFileOpen(file)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    handleFileOpen(file);
+                  }
+                }}
+                onContextMenu={(event) => handleContextMenu(event, file)}
             >
               <div className="file-preview">
                 <span>{getFileIcon(file.fileName)}</span>
+
+                {file.isStarred && (
+                    <span className="file-star-badge">⭐</span>
+                )}
               </div>
 
               <div className="file-info">
@@ -116,7 +160,7 @@ const CloudFileList = ({ files = [], onFileDeleted }) => {
 
                 <small>
                   {deletingFileId === file.fileId
-                      ? "Deleting..."
+                      ? "Moving to Trash..."
                       : "File"}
                 </small>
               </div>
@@ -128,7 +172,7 @@ const CloudFileList = ({ files = [], onFileDeleted }) => {
                 className="file-context-menu"
                 style={{
                   left: contextMenu.x,
-                  top: contextMenu.y
+                  top: contextMenu.y,
                 }}
                 onClick={(event) => event.stopPropagation()}
             >
@@ -138,8 +182,23 @@ const CloudFileList = ({ files = [], onFileDeleted }) => {
 
               <button
                   type="button"
+                  className="context-menu-item"
+                  onClick={handleToggleStar}
+              >
+            <span>
+              {contextMenu.file.isStarred ? "☆" : "⭐"}
+            </span>
+
+                {contextMenu.file.isStarred
+                    ? "Remove from Starred"
+                    : "Add to Starred"}
+              </button>
+
+              <button
+                  type="button"
                   className="context-menu-item delete-action"
                   onClick={handleDeleteFile}
+                  disabled={deletingFileId === contextMenu.file.fileId}
               >
                 <span>🗑️</span>
                 Move to Trash

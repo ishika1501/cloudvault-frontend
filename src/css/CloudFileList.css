@@ -19,6 +19,18 @@
   transform: translateY(-2px);
 }
 
+.file-preview {
+  position: relative;
+  display: inline-flex;
+}
+
+.file-star-badge {
+  position: absolute;
+  top: -6px;
+  right: -10px;
+  font-size: 12px;
+}
+
 /* File name */
 .file-card strong {
   font-size: 14px;
@@ -97,3 +109,4 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+
