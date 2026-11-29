@@ -1,10 +1,11 @@
-
-import { useEffect, useState } from "react";
+import {useEffect, useState} from "react";
 import "./css/Dashboard.css";
-import { apiRequest } from "./services/api";
+import {apiRequest} from "./services/api";
 import CloudFileList from "./CloudFileList";
 import Trash from "./Trash";
 import "./css/CloudFileList.css";
+import storageService from "./services/storageService";
+import resumableUpload from "./services/resumableUpload";
 
 function Dashboard() {
   const [rootId, setRootId] = useState("");
@@ -25,6 +26,11 @@ function Dashboard() {
 
   const [folderName, setFolderName] = useState("");
   const [showForm, setShowForm] = useState(false);
+  const [openFolderMenu, setOpenFolderMenu] = useState(null);
+
+  const [storageData, setStorageData] = useState(null);
+  const [storageLoading, setStorageLoading] = useState(true);
+  const [storageError, setStorageError] = useState("");
 
   // Load folders and files inside a folder
   async function loadContents(id) {
@@ -37,8 +43,7 @@ function Dashboard() {
   // Load recent activity
   async function loadRecent() {
     const response = await apiRequest("/recent", {
-      method: "GET",
-      cache: "no-store",
+      method: "GET", cache: "no-store",
     });
 
     let items = [];
@@ -62,18 +67,30 @@ function Dashboard() {
   // Load starred files
   async function loadStarred() {
     const response = await apiRequest("/api/v1/files/starred", {
-      method: "GET",
-      cache: "no-store",
+      method: "GET", cache: "no-store",
     });
 
-    const items = Array.isArray(response)
-        ? response
-        : Array.isArray(response?.data)
-            ? response.data
-            : [];
+    const items = Array.isArray(response) ? response : Array.isArray(
+        response?.data) ? response.data : [];
 
     setStarredFiles(items);
     return items;
+  }
+
+  // Load storage analytics
+  async function loadStorageAnalytics() {
+    try {
+      setStorageLoading(true);
+      setStorageError("");
+
+      const data = await storageService.getStorageAnalytics();
+
+      setStorageData(data);
+    } catch (err) {
+      setStorageError(err.message || "Unable to load storage usage.");
+    } finally {
+      setStorageLoading(false);
+    }
   }
 
   // Initialize dashboard
@@ -87,6 +104,7 @@ function Dashboard() {
         setCurrentFolderName(root.folderName);
 
         await loadContents(root.folderId);
+        await loadStorageAnalytics();
       } catch (err) {
         setError(err.message || "Unable to load your files.");
       } finally {
@@ -118,7 +136,9 @@ function Dashboard() {
 
   // Go back to home folder
   async function goToRoot() {
-    if (!rootId) return;
+    if (!rootId) {
+      return;
+    }
 
     try {
       setLoading(true);
@@ -141,17 +161,17 @@ function Dashboard() {
   async function createFolder(e) {
     e.preventDefault();
 
-    if (!folderName.trim() || !currentFolderId) return;
+    if (!folderName.trim() || !currentFolderId) {
+      return;
+    }
 
     try {
       setError("");
       setSuccess("");
 
       await apiRequest("/folders", {
-        method: "POST",
-        body: JSON.stringify({
-          folderName: folderName.trim(),
-          parentId: currentFolderId,
+        method: "POST", body: JSON.stringify({
+          folderName: folderName.trim(), parentId: currentFolderId,
         }),
       });
 
@@ -165,24 +185,49 @@ function Dashboard() {
     }
   }
 
+// Move folder to Trash
+  async function deleteFolder(folder) {
+    const confirmed = window.confirm(
+        `Are you sure you want to move "${folder.folderName}" to Trash? Its contents will also be moved.`);
+
+    if (!confirmed) {
+      return;
+    }
+
+    try {
+      setError("");
+      setSuccess("");
+      setOpenFolderMenu(null);
+
+      await apiRequest(`/folders/${folder.folderId}`, {
+        method: "DELETE",
+      });
+
+      setFolders((previousFolders) => previousFolders.filter(
+          (item) => item.folderId !== folder.folderId));
+
+      setSuccess("Folder moved to Trash successfully.");
+    } catch (err) {
+      setError(err.message || "Unable to delete folder.");
+    }
+  }
+
   // Upload file
+
   async function uploadFile(e) {
     const file = e.target.files[0];
 
-    if (!file || !currentFolderId) return;
-
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("folderId", currentFolderId);
+    if (!file || !currentFolderId) {
+      return;
+    }
 
     try {
       setUploading(true);
       setError("");
       setSuccess("");
 
-      await apiRequest("/api/v1/files/upload", {
-        method: "POST",
-        body: formData,
+      await resumableUpload.uploadFile(file, currentFolderId, (progress) => {
+        console.log(`Upload progress: ${progress.percentage}%`);
       });
 
       await loadContents(currentFolderId);
@@ -216,15 +261,11 @@ function Dashboard() {
         throw new Error("Session expired. Please login again.");
       }
 
-      const response = await fetch(
-          `/api/v1/files/${fileId}/download`,
-          {
-            method: "GET",
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          }
-      );
+      const response = await fetch(`/api/v1/files/${fileId}/download`, {
+        method: "GET", headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
 
       if (!response.ok) {
         const message = await response.text();
@@ -241,10 +282,8 @@ function Dashboard() {
         // Response is already a plain text URL.
       }
 
-      if (
-          typeof downloadUrl !== "string" ||
-          !downloadUrl.startsWith("https://")
-      ) {
+      if (typeof downloadUrl !== "string" || !downloadUrl.startsWith(
+          "https://")) {
         throw new Error("Invalid download URL received from server.");
       }
 
@@ -324,31 +363,33 @@ function Dashboard() {
       setError("");
       setSuccess("");
 
-      if (file.isStarred) {
+      if (file.starred) {
+        // Unstar only. This does not delete or move the file.
         await apiRequest(`/api/v1/files/${fileId}/star`, {
           method: "DELETE",
         });
       } else {
+        // Star the file.
         await apiRequest(`/api/v1/files/${fileId}/star`, {
           method: "PUT",
         });
       }
 
+      // Refresh the original folder contents.
       if (currentFolderId) {
         await loadContents(currentFolderId);
       }
 
+      // Refresh Starred list.
       await loadStarred();
 
+      // Refresh Recent if it is currently open.
       if (activeTab === "recent") {
         await loadRecent();
       }
 
-      setSuccess(
-          file.isStarred
-              ? "File removed from Starred."
-              : "File added to Starred."
-      );
+      setSuccess(file.starred ? "File removed from Starred."
+          : "File added to Starred.");
     } catch (err) {
       setError(err.message || "Unable to update Starred status.");
       throw err;
@@ -361,8 +402,7 @@ function Dashboard() {
 
     if (itemType === "FOLDER") {
       await openFolder({
-        folderId: item.itemId,
-        folderName: item.itemName,
+        folderId: item.itemId, folderName: item.itemName,
       });
     } else if (itemType === "FILE") {
       await downloadFile(item.itemId);
@@ -371,457 +411,443 @@ function Dashboard() {
 
   // Format Recent activity date
   function formatRecentDate(dateValue) {
-    if (!dateValue) return "";
+    if (!dateValue) {
+      return "";
+    }
 
     const date = new Date(dateValue);
 
-    if (Number.isNaN(date.getTime())) return "";
+    if (Number.isNaN(date.getTime())) {
+      return "";
+    }
 
     return date.toLocaleString();
   }
 
-  return (
-      <div className="dashboard">
+  function formatStorage(bytes) {
+    if (!bytes) {
+      return "0 B";
+    }
 
-        {/* Sidebar */}
-        <aside className="sidebar">
-          <div className="brand">
-            <div className="brand-icon">☁</div>
-            <span>
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    const index = Math.floor(Math.log(bytes) / Math.log(1024));
+
+    const value = bytes / Math.pow(1024, index);
+
+    return `${value.toFixed(2)} ${units[index]}`;
+  }
+
+  return (<div className="dashboard">
+
+    {/* Sidebar */}
+    <aside className="sidebar">
+      <div className="brand">
+        <div className="brand-icon">☁</div>
+        <span>
             Cloud<span className="brand-highlight">Vault</span>
           </span>
+      </div>
+
+      <div className="sidebar-section">
+        <p className="sidebar-label">WORKSPACE</p>
+
+        <nav className="sidebar-nav">
+          <button
+              type="button"
+              className={`nav-item ${activeTab === "my-files" ? "active" : ""}`}
+              onClick={goToRoot}
+          >
+            <span className="nav-icon">▦</span>
+            <span>My Files</span>
+          </button>
+
+          <button
+              type="button"
+              className={`nav-item ${activeTab === "recent" ? "active" : ""}`}
+              onClick={openRecent}
+          >
+            <span className="nav-icon">◷</span>
+            <span>Recent</span>
+          </button>
+
+          <button
+              type="button"
+              className={`nav-item ${activeTab === "starred" ? "active" : ""}`}
+              onClick={openStarred}
+          >
+            <span className="nav-icon">☆</span>
+            <span>Starred</span>
+          </button>
+
+          <button
+              type="button"
+              className={`nav-item ${activeTab === "trash" ? "active" : ""}`}
+              onClick={openTrash}
+          >
+            <span className="nav-icon">▤</span>
+            <span>Trash</span>
+          </button>
+        </nav>
+      </div>
+
+      <div className="sidebar-bottom">
+
+        <div className="storage-card">
+          <div className="storage-heading">
+            <span>Storage</span>
+            <span className="storage-icon">☁</span>
           </div>
 
-          <div className="sidebar-section">
-            <p className="sidebar-label">WORKSPACE</p>
-
-            <nav className="sidebar-nav">
-              <button
-                  type="button"
-                  className={`nav-item ${
-                      activeTab === "my-files" ? "active" : ""
-                  }`}
-                  onClick={goToRoot}
-              >
-                <span className="nav-icon">▦</span>
-                <span>My Files</span>
-              </button>
-
-              <button
-                  type="button"
-                  className={`nav-item ${
-                      activeTab === "recent" ? "active" : ""
-                  }`}
-                  onClick={openRecent}
-              >
-                <span className="nav-icon">◷</span>
-                <span>Recent</span>
-              </button>
-
-              <button
-                  type="button"
-                  className={`nav-item ${
-                      activeTab === "starred" ? "active" : ""
-                  }`}
-                  onClick={openStarred}
-              >
-                <span className="nav-icon">☆</span>
-                <span>Starred</span>
-              </button>
-
-              <button
-                  type="button"
-                  className={`nav-item ${
-                      activeTab === "trash" ? "active" : ""
-                  }`}
-                  onClick={openTrash}
-              >
-                <span className="nav-icon">▤</span>
-                <span>Trash</span>
-              </button>
-            </nav>
-          </div>
-
-          <div className="sidebar-bottom">
-            <div className="storage-card">
-              <div className="storage-heading">
-                <span>Storage</span>
-                <span className="storage-icon">☁</span>
-              </div>
-
-              <p className="storage-description">
-                Your files, all in one place.
-              </p>
-
-              <div className="storage-track">
-                <div className="storage-fill"></div>
-              </div>
-
-              <small>Storage overview coming soon</small>
-            </div>
-
-            <button
-                className="nav-item settings-item"
-                type="button"
-            >
-              <span className="nav-icon">⚙</span>
-              <span>Settings</span>
-            </button>
-          </div>
-        </aside>
-
-        {/* Main area */}
-        <main className="main-content">
-
-          <header className="topbar">
-            <div className="search-box">
-              <span className="search-icon">⌕</span>
-              <input
-                  type="search"
-                  placeholder="Search your files..."
-              />
-              <span className="search-shortcut">⌘ K</span>
-            </div>
-
-            <div className="profile-area">
-              <span className="profile-avatar">U</span>
-              <div className="profile-details">
-                <strong>My Account</strong>
-                <small>Personal workspace</small>
-              </div>
-            </div>
-          </header>
-
-          {/* Trash */}
-          {activeTab === "trash" ? (
-              <Trash />
-          ) : (
-              <section className="dashboard-content">
-
-                {/* Page heading */}
-                <div className="welcome-section">
-                  <div>
-                    <p className="eyebrow">YOUR WORKSPACE</p>
-
-                    <h1>
-                      {activeTab === "recent"
-                          ? "Recent"
-                          : activeTab === "starred"
-                              ? "Starred"
-                              : currentFolderName}
-                    </h1>
-
-                    <p className="welcome-description">
-                      {activeTab === "recent"
-                          ? "Access your recently opened files and folders."
-                          : activeTab === "starred"
-                              ? "Quickly access your important files."
-                              : "Manage your files and folders in one place."}
-                    </p>
-                  </div>
-
-                  {activeTab === "my-files" && (
-                      <div className="header-actions">
-                        <button
-                            className="secondary-button"
-                            type="button"
-                            onClick={() => {
-                              setShowForm(!showForm);
-                              setError("");
-                            }}
-                        >
-                          <span>＋</span> New Folder
-                        </button>
-
-                        <label
-                            className={`primary-button ${
-                                uploading ? "disabled" : ""
-                            }`}
-                        >
-                          <span>↑</span>
-                          {uploading ? "Uploading..." : "Upload File"}
-
-                          <input
-                              type="file"
-                              hidden
-                              disabled={uploading}
-                              onChange={uploadFile}
-                          />
-                        </label>
-                      </div>
-                  )}
+          {storageLoading ? (
+                  <p className="storage-description">Loading storage usage...</p>)
+              : storageError ? (
+                  <p className="storage-description">{storageError}</p>) : (<>
+                <div className="storage-usage">
+                  {formatStorage(storageData?.totalUsedBytes || 0)}
                 </div>
 
-                {/* Breadcrumb */}
-                {activeTab === "my-files" && (
-                    <div className="breadcrumb">
-                      <button type="button" onClick={goToRoot}>
-                        My Files
-                      </button>
-                      <span className="breadcrumb-separator">/</span>
-                      <strong>{currentFolderName}</strong>
-                    </div>
-                )}
+                <p className="storage-description">
+                  Storage used
+                </p>
 
-                {/* Error and success messages */}
-                {error && (
-                    <div className="alert-message error-message">
-                      <span>!</span>
-                      {error}
-                    </div>
-                )}
+                <div className="storage-info">
+                  <span>{storageData?.totalFiles || 0} files</span>
+                  <span>Across your folders</span>
+                </div>
+              </>)}
+        </div>
 
-                {success && (
-                    <div className="alert-message success-message">
-                      <span>✓</span>
-                      {success}
-                    </div>
-                )}
 
-                {/* Create folder form */}
-                {activeTab === "my-files" && showForm && (
-                    <form
-                        className="folder-form"
-                        onSubmit={createFolder}
+        <button
+            className="nav-item settings-item"
+            type="button"
+        >
+          <span className="nav-icon">⚙</span>
+          <span>Settings</span>
+        </button>
+      </div>
+    </aside>
+
+    {/* Main area */}
+    <main className="main-content">
+
+      <header className="topbar">
+        <div className="search-box">
+          <span className="search-icon">⌕</span>
+          <input
+              type="search"
+              placeholder="Search your files..."
+          />
+          <span className="search-shortcut">⌘ K</span>
+        </div>
+
+        <div className="profile-area">
+          <span className="profile-avatar">U</span>
+          <div className="profile-details">
+            <strong>My Account</strong>
+            <small>Personal workspace</small>
+          </div>
+        </div>
+      </header>
+
+      {/* Trash */}
+      {activeTab === "trash" ? (<Trash/>) : (
+          <section className="dashboard-content">
+
+            {/* Page heading */}
+            <div className="welcome-section">
+              <div>
+                <p className="eyebrow">YOUR WORKSPACE</p>
+
+                <h1>
+                  {activeTab === "recent" ? "Recent" : activeTab === "starred"
+                      ? "Starred" : currentFolderName}
+                </h1>
+
+                <p className="welcome-description">
+                  {activeTab === "recent"
+                      ? "Access your recently opened files and folders."
+                      : activeTab === "starred"
+                          ? "Quickly access your important files."
+                          : "Manage your files and folders in one place."}
+                </p>
+              </div>
+
+              {activeTab === "my-files" && (<div className="header-actions">
+                <button
+                    className="secondary-button"
+                    type="button"
+                    onClick={() => {
+                      setShowForm(!showForm);
+                      setError("");
+                    }}
+                >
+                  <span>＋</span> New Folder
+                </button>
+
+                <label
+                    className={`primary-button ${uploading ? "disabled" : ""}`}
+                >
+                  <span>↑</span>
+                  {uploading ? "Uploading..." : "Upload File"}
+
+                  <input
+                      type="file"
+                      hidden
+                      disabled={uploading}
+                      onChange={uploadFile}
+                  />
+                </label>
+              </div>)}
+            </div>
+
+            {/* Breadcrumb */}
+            {activeTab === "my-files" && (<div className="breadcrumb">
+              <button type="button" onClick={goToRoot}>
+                My Files
+              </button>
+              <span className="breadcrumb-separator">/</span>
+              <strong>{currentFolderName}</strong>
+            </div>)}
+
+            {/* Error and success messages */}
+            {error && (<div className="alert-message error-message">
+              <span>!</span>
+              {error}
+            </div>)}
+
+            {success && (<div className="alert-message success-message">
+              <span>✓</span>
+              {success}
+            </div>)}
+
+            {/* Create folder form */}
+            {activeTab === "my-files" && showForm && (<form
+                className="folder-form"
+                onSubmit={createFolder}
+            >
+              <div className="folder-form-info">
+                <span className="form-folder-icon">📁</span>
+                <div>
+                  <strong>Create a new folder</strong>
+                  <small>
+                    Give your folder a name to get started.
+                  </small>
+                </div>
+              </div>
+
+              <input
+                  type="text"
+                  placeholder="Enter folder name"
+                  value={folderName}
+                  onChange={(e) => setFolderName(e.target.value)}
+                  autoFocus
+                  required
+              />
+
+              <button
+                  className="primary-button"
+                  type="submit"
+              >
+                Create Folder
+              </button>
+
+              <button
+                  className="cancel-button"
+                  type="button"
+                  onClick={() => {
+                    setShowForm(false);
+                    setFolderName("");
+                  }}
+              >
+                Cancel
+              </button>
+            </form>)}
+
+            {/* Loading */}
+            {loading ? (<div className="loading-state">
+              <div className="loader"></div>
+              <p>Loading your files...</p>
+            </div>) : (<>
+              {/* My Files view */}
+              {activeTab === "my-files" && (<>
+                <section className="content-section">
+                  <div className="section-heading">
+                    <div>
+                      <h2>Folders</h2>
+                      <p>{folders.length} folders</p>
+                    </div>
+                  </div>
+
+                  {folders.length === 0 ? (
+                      <div className="empty-state compact-empty">
+                        <span className="empty-icon">📁</span>
+                        <p>No folders here yet</p>
+                        <small>
+                          Create a folder to organize your files.
+                        </small>
+                      </div>) : (<div className="folder-grid">
+                    {folders.map((folder) => (<button
+                        key={folder.folderId}
+                        type="button"
+                        className="folder-card"
+                        onClick={() => openFolder(folder)}
                     >
-                      <div className="folder-form-info">
-                        <span className="form-folder-icon">📁</span>
-                        <div>
-                          <strong>Create a new folder</strong>
-                          <small>
-                            Give your folder a name to get started.
-                          </small>
+
+                      <div className="folder-card-top">
+                        <span className="folder-visual">📁</span>
+
+                        <div className="folder-menu-wrapper">
+                          <button
+                              type="button"
+                              className="folder-menu-button"
+                              title="Folder options"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenFolderMenu(
+                                    openFolderMenu === folder.folderId ? null
+                                        : folder.folderId);
+                              }}
+                          >
+                            ···
+                          </button>
+
+                          {openFolderMenu === folder.folderId && (<div
+                              className="folder-dropdown"
+                              onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                                type="button"
+                                className="folder-delete-action"
+                                onClick={() => deleteFolder(folder)}
+                            >
+                              Move to Trash
+                            </button>
+                          </div>)}
                         </div>
                       </div>
 
-                      <input
-                          type="text"
-                          placeholder="Enter folder name"
-                          value={folderName}
-                          onChange={(e) => setFolderName(e.target.value)}
-                          autoFocus
-                          required
-                      />
 
-                      <button
-                          className="primary-button"
-                          type="submit"
-                      >
-                        Create Folder
-                      </button>
+                      <strong>{folder.folderName}</strong>
+                      <small>Folder</small>
+                    </button>))}
+                  </div>)}
+                </section>
 
-                      <button
-                          className="cancel-button"
-                          type="button"
-                          onClick={() => {
-                            setShowForm(false);
-                            setFolderName("");
-                          }}
-                      >
-                        Cancel
-                      </button>
-                    </form>
-                )}
-
-                {/* Loading */}
-                {loading ? (
-                    <div className="loading-state">
-                      <div className="loader"></div>
-                      <p>Loading your files...</p>
+                <section className="content-section files-section">
+                  <div className="section-heading">
+                    <div>
+                      <h2>Files</h2>
+                      <p>{files.length} files</p>
                     </div>
-                ) : (
-                    <>
-                      {/* My Files view */}
-                      {activeTab === "my-files" && (
-                          <>
-                            <section className="content-section">
-                              <div className="section-heading">
-                                <div>
-                                  <h2>Folders</h2>
-                                  <p>{folders.length} folders</p>
-                                </div>
-                              </div>
+                  </div>
 
-                              {folders.length === 0 ? (
-                                  <div className="empty-state compact-empty">
-                                    <span className="empty-icon">📁</span>
-                                    <p>No folders here yet</p>
-                                    <small>
-                                      Create a folder to organize your files.
-                                    </small>
-                                  </div>
-                              ) : (
-                                  <div className="folder-grid">
-                                    {folders.map((folder) => (
-                                        <button
-                                            key={folder.folderId}
-                                            type="button"
-                                            className="folder-card"
-                                            onClick={() => openFolder(folder)}
-                                        >
-                                          <div className="folder-card-top">
-                                            <span className="folder-visual">📁</span>
-                                            <span className="card-menu">···</span>
-                                          </div>
+                  {files.length === 0 ? (<div className="empty-state">
+                    <span className="empty-icon">📄</span>
+                    <p>No files here yet</p>
+                    <small>
+                      Upload a file to see it here.
+                    </small>
+                  </div>) : (<div className="file-grid">
+                    <CloudFileList
+                        files={files}
+                        onToggleStar={toggleStar}
+                        onFileOpen={(file) => downloadFile(file.fileId)}
+                        onFileDeleted={(fileId) => {
+                          setFiles((prevFiles) => prevFiles.filter(
+                              (file) => file.fileId !== fileId));
+                          setSuccess("File moved to Trash successfully");
+                        }}
+                    />
+                  </div>)}
+                </section>
+              </>)}
 
-                                          <strong>{folder.folderName}</strong>
-                                          <small>Folder</small>
-                                        </button>
-                                    ))}
-                                  </div>
-                              )}
-                            </section>
+              {/* Recent view */}
+              {activeTab === "recent" && (
+                  <section className="content-section files-section">
+                    <div className="section-heading">
+                      <div>
+                        <h2>Recently Opened</h2>
+                        <p>{recentItems.length} items</p>
+                      </div>
+                    </div>
 
-                            <section className="content-section files-section">
-                              <div className="section-heading">
-                                <div>
-                                  <h2>Files</h2>
-                                  <p>{files.length} files</p>
-                                </div>
-                              </div>
-
-                              {files.length === 0 ? (
-                                  <div className="empty-state">
-                                    <span className="empty-icon">📄</span>
-                                    <p>No files here yet</p>
-                                    <small>
-                                      Upload a file to see it here.
-                                    </small>
-                                  </div>
-                              ) : (
-                                  <div className="file-grid">
-                                    <CloudFileList
-                                        files={files}
-                                        onToggleStar={toggleStar}
-                                        onFileOpen={(file) =>
-                                            downloadFile(file.fileId)
-                                        }
-                                        onFileDeleted={(fileId) => {
-                                          setFiles((prevFiles) =>
-                                              prevFiles.filter(
-                                                  (file) => file.fileId !== fileId
-                                              )
-                                          );
-                                          setSuccess(
-                                              "File moved to Trash successfully"
-                                          );
-                                        }}
-                                    />
-                                  </div>
-                              )}
-                            </section>
-                          </>
-                      )}
-
-                      {/* Recent view */}
-                      {activeTab === "recent" && (
-                          <section className="content-section files-section">
-                            <div className="section-heading">
-                              <div>
-                                <h2>Recently Opened</h2>
-                                <p>{recentItems.length} items</p>
-                              </div>
-                            </div>
-
-                            {recentItems.length === 0 ? (
-                                <div className="empty-state">
-                                  <span className="empty-icon">◷</span>
-                                  <p>No recent activity yet</p>
-                                  <small>
-                                    Files and folders you open will appear here.
-                                  </small>
-                                </div>
-                            ) : (
-                                <div className="file-grid">
-                                  {recentItems.map((item) => (
-                                      <button
-                                          type="button"
-                                          className="file-card recent-item-card"
-                                          key={`${item.itemType}-${item.itemId}`}
-                                          onClick={() => openRecentItem(item)}
-                                      >
-                                        <div className="file-preview">
+                    {recentItems.length === 0 ? (<div className="empty-state">
+                      <span className="empty-icon">◷</span>
+                      <p>No recent activity yet</p>
+                      <small>
+                        Files and folders you open will appear here.
+                      </small>
+                    </div>) : (<div className="file-grid">
+                      {recentItems.map((item) => (<button
+                          type="button"
+                          className="file-card recent-item-card"
+                          key={`${item.itemType}-${item.itemId}`}
+                          onClick={() => openRecentItem(item)}
+                      >
+                        <div className="file-preview">
                               <span>
                                 {item.itemType?.toUpperCase() === "FOLDER"
-                                    ? "📁"
-                                    : "📄"}
+                                    ? "📁" : "📄"}
                               </span>
-                                        </div>
+                        </div>
 
-                                        <div className="file-info">
-                                          <strong title={item.itemName}>
-                                            {item.itemName || "Unnamed item"}
-                                          </strong>
-                                          <small>
-                                            {item.itemType?.toUpperCase() === "FOLDER"
-                                                ? "Folder"
-                                                : "File"}
-                                          </small>
-                                          <small>
-                                            {formatRecentDate(item.lastOpenedAt)}
-                                          </small>
-                                        </div>
-                                      </button>
-                                  ))}
-                                </div>
-                            )}
-                          </section>
-                      )}
+                        <div className="file-info">
+                          <strong title={item.itemName}>
+                            {item.itemName || "Unnamed item"}
+                          </strong>
+                          <small>
+                            {item.itemType?.toUpperCase() === "FOLDER"
+                                ? "Folder" : "File"}
+                          </small>
+                          <small>
+                            {formatRecentDate(item.lastOpenedAt)}
+                          </small>
+                        </div>
+                      </button>))}
+                    </div>)}
+                  </section>)}
 
-                      {/* Starred view */}
-                      {activeTab === "starred" && (
-                          <section className="content-section files-section">
-                            <div className="section-heading">
-                              <div>
-                                <h2>Starred Files</h2>
-                                <p>{starredFiles.length} files</p>
-                              </div>
-                            </div>
+              {/* Starred view */}
+              {activeTab === "starred" && (
+                  <section className="content-section files-section">
+                    <div className="section-heading">
+                      <div>
+                        <h2>Starred Files</h2>
+                        <p>{starredFiles.length} files</p>
+                      </div>
+                    </div>
 
-                            {starredFiles.length === 0 ? (
-                                <div className="empty-state">
-                                  <span className="empty-icon">⭐</span>
-                                  <p>No starred files yet</p>
-                                  <small>
-                                    Star a file to see it here.
-                                  </small>
-                                </div>
-                            ) : (
-                                <div className="file-grid">
-                                  <CloudFileList
-                                      files={starredFiles}
-                                      onToggleStar={toggleStar}
-                                      onFileOpen={(file) =>
-                                          downloadFile(file.fileId)
-                                      }
-                                      onFileDeleted={(fileId) => {
-                                        setStarredFiles((prevFiles) =>
-                                            prevFiles.filter(
-                                                (file) => file.fileId !== fileId
-                                            )
-                                        );
-                                        setSuccess(
-                                            "File moved to Trash successfully"
-                                        );
-                                      }}
-                                  />
-                                </div>
-                            )}
-                          </section>
-                      )}
-                    </>
-                )}
+                    {starredFiles.length === 0 ? (<div className="empty-state">
+                      <span className="empty-icon">⭐</span>
+                      <p>No starred files yet</p>
+                      <small>
+                        Star a file to see it here.
+                      </small>
+                    </div>) : (<div className="file-grid">
+                      <CloudFileList
+                          files={starredFiles}
+                          onToggleStar={toggleStar}
+                          onFileOpen={(file) => downloadFile(file.fileId)}
+                          onFileDeleted={(fileId) => {
+                            setStarredFiles((prevFiles) => prevFiles.filter(
+                                (file) => file.fileId !== fileId));
+                            setSuccess("File moved to Trash successfully");
+                          }}
+                      />
+                    </div>)}
+                  </section>)}
+            </>)}
 
-                <footer className="dashboard-footer">
-                  <span>CloudVault</span>
-                  <span>Your files. Your space.</span>
-                </footer>
+            <footer className="dashboard-footer">
+              <span>CloudVault</span>
+              <span>Your files. Your space.</span>
+            </footer>
 
-              </section>
-          )}
-        </main>
-      </div>
-  );
+          </section>)}
+    </main>
+  </div>);
 }
 
 export default Dashboard;

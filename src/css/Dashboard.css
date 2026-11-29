@@ -898,4 +898,79 @@
   .dashboard-footer {
     margin-top: 35px;
   }
+
+
+
+  /* ==============================
+     FOLDER CARD ACTION MENU
+  ================================ */
+
+  .folder-card {
+    position: relative;
+  }
+
+  .folder-menu-wrapper {
+    position: relative;
+    margin-left: auto;
+  }
+
+  .folder-menu-button {
+    width: 30px;
+    height: 30px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 21px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+
+  .folder-menu-button:hover {
+    background: var(--bg);
+    color: var(--text-h);
+  }
+
+  .folder-dropdown {
+    position: absolute;
+    top: 34px;
+    right: 0;
+    z-index: 10;
+    min-width: 155px;
+    padding: 6px;
+    background: var(--surface-raised);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-hover);
+  }
+
+  .folder-dropdown button {
+    width: 100%;
+    padding: 10px 12px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    font-family: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.2s ease;
+  }
+
+  .folder-dropdown button:hover {
+    background: var(--bg);
+  }
+
+  .folder-dropdown .folder-delete-action {
+    color: #f28b91;
+  }
+
+  .folder-dropdown .folder-delete-action:hover {
+    background: rgba(239, 68, 68, 0.1);
+  }
+
 }

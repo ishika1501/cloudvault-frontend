@@ -1,168 +1,306 @@
 
 /* ================================
-   File Card
+   Trash Container
 ================================ */
 
-.file-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 14px;
-  min-height: 140px;
-  padding: 18px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow);
-  cursor: pointer;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease,
-  transform 0.2s ease, background 0.2s ease;
-}
-
-.file-card:hover {
-  background: var(--surface-raised);
-  border-color: var(--accent-border);
-  box-shadow: var(--shadow-hover);
-  transform: translateY(-3px);
-}
-
-.file-card:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 3px;
-}
-
-.file-card strong {
-  display: block;
-  max-width: 100%;
-  overflow: hidden;
+.trash-container {
+  width: 100%;
+  padding: 24px;
   color: var(--text-h);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.5;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-/* ================================
-   Context Menu
-================================ */
+.trash-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 28px;
+}
 
-.file-context-menu {
-  position: fixed;
-  z-index: 9999;
-  min-width: 200px;
-  padding: 7px;
-  background: var(--surface-raised);
+.trash-header h2 {
+  margin: 0 0 8px;
+  color: var(--text-h);
+  font-size: 24px;
+  font-weight: 650;
+}
+
+.trash-header p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.trash-count {
+  flex-shrink: 0;
+  padding: 7px 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow:
-      10px 10px 25px rgba(0, 0, 0, 0.45),
-      -4px -4px 14px rgba(255, 255, 255, 0.025);
-  animation: contextMenuFade 0.15s ease-out;
-  transform-origin: top left;
-}
-
-@keyframes contextMenuFade {
-  from {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.98);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-/* ================================
-   Context Menu Header
-================================ */
-
-.context-menu-header {
-  padding: 10px 12px;
-  margin-bottom: 4px;
+  border-radius: 20px;
+  background: var(--surface);
   color: var(--text-muted);
   font-size: 12px;
-  font-weight: 500;
-  border-bottom: 1px solid var(--border);
+}
+
+/* ================================
+   Trash Grid and Cards
+================================ */
+
+.trash-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.trash-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.trash-card:hover {
+  background: var(--surface-raised);
+  border-color: var(--accent-border);
+}
+
+.trash-file-icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--accent-bg);
+}
+
+/* Minimal CSS file icon */
+.file-type-icon {
+  position: relative;
+  display: block;
+  width: 16px;
+  height: 20px;
+  border: 1.6px solid var(--accent);
+  border-radius: 3px;
+}
+
+.file-type-icon::after {
+  position: absolute;
+  right: 3px;
+  bottom: 5px;
+  left: 3px;
+  height: 1px;
+  background: var(--accent);
+  box-shadow: 0 4px 0 var(--accent);
+  content: "";
+}
+
+/* Minimal CSS folder icon */
+.folder-type-icon {
+  position: relative;
+  display: block;
+  width: 21px;
+  height: 14px;
+  margin-top: 4px;
+  border: 1.6px solid var(--accent);
+  border-radius: 3px;
+}
+
+.folder-type-icon::before {
+  position: absolute;
+  top: -5px;
+  left: 0;
+  width: 9px;
+  height: 4px;
+  border: 1.6px solid var(--accent);
+  border-bottom: 0;
+  border-radius: 3px 3px 0 0;
+  content: "";
+}
+
+.trash-file-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.trash-file-details h4 {
   overflow: hidden;
+  margin: 0 0 6px;
+  color: var(--text-h);
+  font-size: 13px;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* ================================
-   Context Menu Items
-================================ */
-
-.context-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 10px 12px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-h);
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+.trash-file-details p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.5;
 }
 
-.context-menu-item:hover {
+/* ================================
+   Trash Actions
+================================ */
+
+.trash-actions {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 7px;
+}
+
+.restore-button,
+.permanent-delete-button {
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.restore-button {
   background: var(--accent-bg);
+  border-color: var(--accent-border);
   color: var(--accent);
 }
 
-.context-menu-item:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+.restore-button:hover:not(:disabled) {
+  background: var(--accent);
+  color: white;
 }
 
-.context-menu-item.delete-action {
+.permanent-delete-button {
+  background: transparent;
   color: #f28b91;
 }
 
-.context-menu-item.delete-action:hover {
+.permanent-delete-button:hover:not(:disabled) {
   background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.35);
   color: #ff737d;
 }
 
-.context-menu-item:disabled {
+.restore-button:disabled,
+.permanent-delete-button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+/* ================================
+   Alerts
+================================ */
+
+.alert-message {
+  padding: 12px 15px;
+  margin-bottom: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+
+.error-message {
+  border-color: rgba(239, 68, 68, 0.3);
+  background: rgba(239, 68, 68, 0.08);
+  color: #f28b91;
+}
+
+.success-message {
+  border-color: rgba(34, 197, 94, 0.25);
+  background: rgba(34, 197, 94, 0.08);
+  color: #75d69a;
+}
+
+/* ================================
+   Empty and Loading States
+================================ */
+
+.trash-empty,
+.trash-message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 260px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.trash-empty-icon {
+  position: relative;
+  display: block;
+  width: 24px;
+  height: 27px;
+  margin-bottom: 16px;
+  border: 2px solid var(--text-muted);
+  border-radius: 3px;
+  opacity: 0.65;
+}
+
+.trash-empty-icon::before {
+  position: absolute;
+  top: -6px;
+  left: -4px;
+  width: 28px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--text-muted);
+  content: "";
+}
+
+.trash-empty h3 {
+  margin: 0 0 8px;
+  color: var(--text-h);
+  font-size: 17px;
+}
+
+.trash-empty p {
+  margin: 0;
+  font-size: 13px;
 }
 
 /* ================================
    Responsive
 ================================ */
 
-@media (max-width: 600px) {
-  .file-card {
-    min-height: 120px;
-    padding: 14px;
+@media (max-width: 700px) {
+  .trash-container {
+    padding: 16px;
   }
 
-  .file-context-menu {
-    min-width: 180px;
+  .trash-header {
+    align-items: flex-start;
+  }
+
+  .trash-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .trash-card {
+    flex-wrap: wrap;
+  }
+
+  .trash-actions {
+    flex-direction: row;
+    width: 100%;
+    padding-left: 54px;
   }
 }
 
-/* ================================
-   Reduced Motion
-================================ */
-
 @media (prefers-reduced-motion: reduce) {
-  .file-card,
-  .context-menu-item {
+  .trash-card,
+  .restore-button,
+  .permanent-delete-button {
     transition: none;
-  }
-
-  .file-context-menu {
-    animation: none;
   }
 }

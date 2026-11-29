@@ -1,212 +1,190 @@
 
 import { useEffect, useState } from "react";
 import { apiRequest } from "./services/api";
+import "./css/CloudFileList.css";
 
-const CloudFileList = ({
+function CloudFileList({
   files = [],
   onFileDeleted,
   onToggleStar,
   onFileOpen,
-}) => {
+}) {
   const [contextMenu, setContextMenu] = useState(null);
   const [deletingFileId, setDeletingFileId] = useState(null);
   const [error, setError] = useState("");
 
-  // Open context menu on right-click
-  const handleContextMenu = (event, file) => {
+  useEffect(() => {
+    function handleClickOutside() {
+      setContextMenu(null);
+    }
+
+    function handleEscape(event) {
+      if (event.key === "Escape") {
+        setContextMenu(null);
+      }
+    }
+
+    document.addEventListener("click", handleClickOutside);
+    document.addEventListener("keydown", handleEscape);
+
+    return () => {
+      document.removeEventListener("click", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, []);
+
+  function handleContextMenu(event, file) {
     event.preventDefault();
     event.stopPropagation();
 
     setContextMenu({
       file,
-      x: Math.min(event.clientX, window.innerWidth - 220),
-      y: Math.min(event.clientY, window.innerHeight - 150),
+      x: event.clientX,
+      y: event.clientY,
     });
-  };
+  }
 
-  // Close context menu on outside click or Escape
-  useEffect(() => {
-    const closeMenu = () => setContextMenu(null);
+  async function handleToggleStar(event, file) {
+    event.stopPropagation();
+    setError("");
 
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape") {
-        closeMenu();
-      }
-    };
+    if (!onToggleStar) {
+      setError("Star functionality is not connected.");
+      return;
+    }
 
-    document.addEventListener("click", closeMenu);
-    document.addEventListener("keydown", handleKeyDown);
+    try {
+      await onToggleStar(file);
+    } catch (err) {
+      setError(err.message || "Unable to update Starred status.");
+    }
+  }
 
-    return () => {
-      document.removeEventListener("click", closeMenu);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, []);
-
-  // Move file to Trash
-  const handleDeleteFile = async () => {
+  async function handleDeleteFile() {
     const file = contextMenu?.file;
 
     if (!file) return;
 
-    try {
-      setDeletingFileId(file.fileId);
-      setError("");
-      setContextMenu(null);
+    const fileId = file.fileId || file.id;
 
-      await apiRequest(`/api/v1/files/${file.fileId}`, {
+    setContextMenu(null);
+    setError("");
+    setDeletingFileId(fileId);
+
+    try {
+      await apiRequest(`/api/v1/files/${fileId}`, {
         method: "DELETE",
       });
 
       if (onFileDeleted) {
-        onFileDeleted(file.fileId);
+        await onFileDeleted(fileId);
       }
     } catch (err) {
-      setError(err.message || "Unable to move file to Trash.");
+      setError(err.message || "Unable to delete file.");
     } finally {
       setDeletingFileId(null);
     }
-  };
+  }
 
-  // Star or unstar file
-  const handleToggleStar = async () => {
-    const file = contextMenu?.file;
-
-    if (!file) return;
-
-    setContextMenu(null);
-    setError("");
-
-    try {
-      if (onToggleStar) {
-        await onToggleStar(file);
-      }
-    } catch (err) {
-      setError(err.message || "Unable to update Starred status.");
-    }
-  };
-
-  // File icons based on extension
-  const getFileIcon = (fileName = "") => {
-    const extension = fileName.split(".").pop().toLowerCase();
-
-    const icons = {
-      pdf: "📕",
-      doc: "📘",
-      docx: "📘",
-      xls: "📗",
-      xlsx: "📗",
-      ppt: "📙",
-      pptx: "📙",
-      jpg: "🖼️",
-      jpeg: "🖼️",
-      png: "🖼️",
-      gif: "🖼️",
-      zip: "📦",
-      rar: "📦",
-      mp4: "🎬",
-      mp3: "🎵",
-      txt: "📄",
-    };
-
-    return icons[extension] || "📄";
-  };
-
-  // Open or preview file
-  const handleFileOpen = (file) => {
-    if (onFileOpen) {
-      onFileOpen(file);
-    }
-  };
-
-  if (files.length === 0) {
+  if (!files || files.length === 0) {
     return null;
   }
 
   return (
-      <>
+      <div className="cloud-file-list">
         {error && (
-            <div className="alert-message error-message">
+            <div className="file-error" role="alert">
               {error}
             </div>
         )}
 
-        {files.map((file) => (
-            <div
-                className="file-card"
-                key={file.fileId}
-                role="button"
-                tabIndex={0}
-                onClick={() => handleFileOpen(file)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    handleFileOpen(file);
-                  }
-                }}
-                onContextMenu={(event) => handleContextMenu(event, file)}
-            >
-              <div className="file-preview">
-                <span>{getFileIcon(file.fileName)}</span>
+        <div className="file-grid">
+          {files.map((file) => {
+            const fileId = file.fileId || file.id;
+            const isDeleting = deletingFileId === fileId;
 
-                {file.isStarred && (
-                    <span className="file-star-badge">⭐</span>
-                )}
-              </div>
+            return (
+                <div
+                    key={fileId}
+                    className={`file-card ${isDeleting ? "deleting" : ""}`}
+                    onClick={() => {
+                      if (!isDeleting && onFileOpen) {
+                        onFileOpen(file);
+                      }
+                    }}
+                    onContextMenu={(event) =>
+                        handleContextMenu(event, file)
+                    }
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(event) => {
+                      if (
+                          (event.key === "Enter" || event.key === " ") &&
+                          onFileOpen
+                      ) {
+                        event.preventDefault();
+                        onFileOpen(file);
+                      }
+                    }}
+                >
+                  <div className="file-preview">
+                    <span className="file-icon file-type-icon" aria-hidden="true" />
+                    <button
+                        type="button"
+                        className={`file-star-btn ${file.starred ? "starred" : ""}`}
+                        title={file.starred ? "Unstar file" : "Star file"}
+                        aria-label={file.starred ? "Unstar file" : "Star file"}
+                        onClick={(event) => handleToggleStar(event, file)}
+                    >
+                      {file.starred ? "★" : "☆"}
+                    </button>
+                  </div>
 
-              <div className="file-info">
-                <strong title={file.fileName}>
-                  {file.fileName}
-                </strong>
+                  <div className="file-info">
+                    <strong title={file.fileName}>
+                      {file.fileName}
+                    </strong>
 
-                <small>
-                  {deletingFileId === file.fileId
-                      ? "Moving to Trash..."
-                      : "File"}
-                </small>
-              </div>
-            </div>
-        ))}
+                    <span>
+                  {file.size
+                      ? `${(file.size / 1024).toFixed(1)} KB`
+                      : ""}
+                </span>
+                  </div>
+
+                  {isDeleting && (
+                      <div className="file-loading">
+                        Deleting...
+                      </div>
+                  )}
+                </div>
+            );
+          })}
+        </div>
 
         {contextMenu && (
             <div
                 className="file-context-menu"
                 style={{
-                  left: contextMenu.x,
+                  position: "fixed",
                   top: contextMenu.y,
+                  left: contextMenu.x,
+                  zIndex: 1000,
                 }}
                 onClick={(event) => event.stopPropagation()}
+                onContextMenu={(event) => event.preventDefault()}
             >
-              <div className="context-menu-header">
-                {contextMenu.file.fileName}
-              </div>
-
-              <button
-                  type="button"
-                  className="context-menu-item"
-                  onClick={handleToggleStar}
-              >
-            <span>
-              {contextMenu.file.isStarred ? "☆" : "⭐"}
-            </span>
-
-                {contextMenu.file.isStarred
-                    ? "Remove from Starred"
-                    : "Add to Starred"}
-              </button>
-
               <button
                   type="button"
                   className="context-menu-item delete-action"
                   onClick={handleDeleteFile}
-                  disabled={deletingFileId === contextMenu.file.fileId}
               >
-                <span>🗑️</span>
-                Move to Trash
+                Delete
               </button>
             </div>
         )}
-      </>
+      </div>
   );
-};
+}
 
 export default CloudFileList;
