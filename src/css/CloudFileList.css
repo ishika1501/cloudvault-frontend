@@ -155,3 +155,9 @@
   outline: none;
   box-shadow: none;
 }
+
+.cloud-file-list{
+  height: 50vh;
+  overflow: scroll;
+  width: 80vw;
+}

@@ -6,6 +6,7 @@ import Trash from "./Trash";
 import "./css/CloudFileList.css";
 import storageService from "./services/storageService";
 import resumableUpload from "./services/resumableUpload";
+import SearchBar from "./SearchBar";
 
 function Dashboard() {
   const [rootId, setRootId] = useState("");
@@ -532,14 +533,10 @@ function Dashboard() {
     <main className="main-content">
 
       <header className="topbar">
-        <div className="search-box">
-          <span className="search-icon">⌕</span>
-          <input
-              type="search"
-              placeholder="Search your files..."
-          />
-          <span className="search-shortcut">⌘ K</span>
-        </div>
+        <SearchBar
+            onFileOpen={(file) => downloadFile(file.fileId)}
+            onFolderOpen={(folder) => openFolder(folder)}
+        />
 
         <div className="profile-area">
           <span className="profile-avatar">U</span>
